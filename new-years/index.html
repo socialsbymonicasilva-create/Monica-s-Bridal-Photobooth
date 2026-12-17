@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="NYE Booth">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>New Year's Eve Photo Booth</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #f1f1f1;
+    touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #000; }
+
+  /* Stage keeps the 1499 x 2000 design ratio and fills the screen */
+  #stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: max(100vw, calc(100vh * 1499 / 2000)); aspect-ratio: 1499 / 2000; overflow: hidden; background: #f1f1f1; }
+  .screen { position: absolute; inset: 0; background-size: 100% 100%; display: none; }
+  .screen.on { display: block; animation: fadein .35s ease; }
+  @keyframes fadein { from { opacity: 0 } to { opacity: 1 } }
+
+  /* Anything placed with design-pixel coordinates (1499 x 2000 canvas) */
+  .at { position: absolute; left: calc(var(--x) / 1499 * 100%); top: calc(var(--y) / 2000 * 100%);
+        width: calc(var(--w) / 1499 * 100%); height: calc(var(--h) / 2000 * 100%); }
+  .tap { cursor: pointer; transition: transform .12s ease; }
+  .tap:active { transform: scale(.97); }
+  .label { display: flex; align-items: center; justify-content: center; font-weight: 500; font-style: italic;
+    letter-spacing: -0.06em; font-size: calc(var(--fs) / 1499 * var(--sw)); color: #000; }
+
+  #s-welcome { background-image: url(assets/welcome.webp); }
+  #s-template { background-image: url(assets/template.webp); }
+
+  /* Shooting: camera sits underneath the screen design, showing through its window */
+  #camWrap { overflow: hidden; background: #ddd; }
+  #cam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
+  #still.on { display: block; }
+  #shootArt { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #flash { background: #fff; opacity: 0; pointer-events: none; }
+  #flash.go { animation: flash .45s ease-out; }
+  @keyframes flash { 0% { opacity: 1 } 100% { opacity: 0 } }
+  #count { display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  #count span { font-weight: 800; font-style: italic; letter-spacing: -0.06em; color: #fff; line-height: 1;
+    font-size: calc(380 / 1499 * var(--sw)); text-shadow: 0 0 calc(30 / 1499 * var(--sw)) rgba(0,0,0,.45); animation: pop 1s ease-out; }
+  @keyframes pop { 0% { transform: scale(1.5); opacity: 0 } 15% { transform: scale(1); opacity: 1 } 80% { opacity: 1 } 100% { transform: scale(.9); opacity: 0 } }
+  #dots { display: flex; justify-content: center; gap: 1.6%; align-items: center; }
+  #dots i { width: 1.2%; aspect-ratio: 1; border-radius: 50%; border: 2px solid #000; display: block; background: #f1f1f1; }
+  #dots i.done { background: #000; }
+
+  /* Loading */
+  #s-loading { background: #f1f1f1; }
+  #loadText { --fs: 70; font-weight: 800; letter-spacing: -0.07em; }
+  #loadText b { animation: blink 1.4s infinite both; font-weight: 800; }
+  #loadText b:nth-child(2) { animation-delay: .2s } #loadText b:nth-child(3) { animation-delay: .4s }
+  @keyframes blink { 0%, 80%, 100% { opacity: .15 } 40% { opacity: 1 } }
+
+  /* Grab your prints: the finished print covers the template preview in the design */
+  #result { object-fit: contain; background: #fff; }
+
+  /* Host gallery */
+  #gallery { position: fixed; inset: 0; background: #f6f6f6; z-index: 50; display: none; overflow-y: auto; padding: 24px; }
+  #gallery.on { display: block; }
+  #gallery header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
+  #gallery h1 { font-size: 22px; letter-spacing: -0.04em; font-style: italic; }
+  #gallery button { font: italic 700 15px "Helvetica Neue", Arial, sans-serif; letter-spacing: -0.03em; padding: 10px 16px; border: 1.5px solid #000; background: #fff; border-radius: 999px; color: #000; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  #grid img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #confirmBox { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 70; display: none; align-items: center; justify-content: center; }
+  #confirmBox.on { display: flex; }
+  #confirmBox div { background: #fff; padding: 24px; border-radius: 16px; max-width: 340px; text-align: center; font-size: 17px; }
+  #confirmBox p { margin-bottom: 18px; }
+  #confirmBox button { margin: 0 6px; }
+
+  #msg { position: fixed; left: 50%; bottom: 4%; transform: translateX(-50%); background: #000; color: #fff; padding: 14px 22px;
+    border-radius: 999px; font-weight: 700; font-style: italic; letter-spacing: -0.03em; font-size: 16px; z-index: 60; display: none; text-align: center; max-width: 90vw; }
+  #msg.on { display: block; }
+
+  #printArea { display: none; }
+  @page { size: 4in 6in; margin: 0; }
+  @media print {
+    html, body { background: #fff !important; overflow: visible; height: auto; }
+    #stage, #gallery, #msg, #confirmBox { display: none !important; }
+    #printArea { display: block; }
+    #printArea img { width: 4in; height: 6in; display: block; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1. Welcome -->
+  <section class="screen on" id="s-welcome">
+    <div class="at tap" style="--x:0;--y:0;--w:1499;--h:2000" data-go="template"></div>
+    <div class="at" id="secret" style="--x:0;--y:0;--w:160;--h:160"></div>
+  </section>
+
+  <!-- 2. Choose your template (6 designs) -->
+  <section class="screen" id="s-template">
+    <div class="at tap" style="--x:150;--y:395;--w:386;--h:578" data-tpl="dice"></div>
+    <div class="at tap" style="--x:560;--y:395;--w:386;--h:578" data-tpl="stars"></div>
+    <div class="at tap" style="--x:970;--y:395;--w:386;--h:578" data-tpl="hny"></div>
+    <div class="at tap" style="--x:150;--y:1026;--w:389;--h:580" data-tpl="silver"></div>
+    <div class="at tap" style="--x:563;--y:1026;--w:386;--h:580" data-tpl="gold"></div>
+    <div class="at tap" style="--x:973;--y:1026;--w:385;--h:576" data-tpl="disco"></div>
+  </section>
+
+  <!-- 3. Pose for 2027 (camera under the design) -->
+  <section class="screen" id="s-shoot">
+    <div class="at" id="camWrap">
+      <video id="cam" playsinline muted autoplay></video>
+      <img id="still" alt="">
+    </div>
+    <img id="shootArt" alt="">
+    <div class="at" id="flash"></div>
+    <div class="at" id="count"></div>
+    <div class="at" id="dots" style="--x:0;--y:1900;--w:1499;--h:40"></div>
+  </section>
+
+  <!-- 4. Developing -->
+  <section class="screen" id="s-loading">
+    <div class="at label" id="loadText" style="--x:0;--y:940;--w:1499;--h:120">developing your prints<b>.</b><b>.</b><b>.</b></div>
+  </section>
+
+  <!-- 5. Grab your prints -->
+  <section class="screen" id="s-prints">
+    <img class="at" id="result" style="--x:416;--y:500;--w:667;--h:1000" alt="">
+    <div class="at tap" style="--x:540;--y:1640;--w:420;--h:80" data-action="share"></div>
+    <div class="at tap" style="--x:600;--y:1722;--w:300;--h:80" data-action="print"></div>
+    <div class="at tap label" style="--x:600;--y:1860;--w:300;--h:80;--fs:34" data-action="done">done</div>
+  </section>
+</div>
+
+<div id="gallery">
+  <header>
+    <h1>host gallery · <span id="gcount">0</span> prints</h1>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button id="gShareAll">Save all</button>
+      <button id="gClear">Delete all</button>
+      <button id="gClose">Close</button>
+    </div>
+  </header>
+  <div id="grid"></div>
+</div>
+<div id="confirmBox"><div><p>Delete every photo saved on this iPad? This cannot be undone.</p>
+  <button id="cYes" style="font:italic 700 15px Helvetica Neue,Arial;padding:10px 16px;border:1.5px solid #000;border-radius:999px;background:#000;color:#fff">Delete</button>
+  <button id="cNo" style="font:italic 700 15px Helvetica Neue,Arial;padding:10px 16px;border:1.5px solid #000;border-radius:999px;background:#fff">Cancel</button></div></div>
+<div id="msg"></div>
+<div id="printArea"><img id="printImg" alt=""></div>
+
+<script>
+/* ============================================================
+   SETTINGS
+   ============================================================ */
+const SETTINGS = {
+  countdownSeconds: 3,       // 3, 2, 1, one "Mississippi" each
+  pauseBetweenShots: 1500,   // ms the frozen photo shows before the next countdown
+  minLoadingTime: 2500,      // ms on the "developing" screen
+  idleResetSeconds: 90,      // back to the welcome screen if nobody taps
+};
+
+/* Shooting screens: design art (with see-through window) and where the camera sits (1499 x 2000 canvas) */
+const SHOOTS = {
+  strip:     { art: 'assets/shoot-strip.webp',     win: { x: 299, y: 594, w: 900, h: 812 } },
+  portrait:  { art: 'assets/shoot-portrait.webp',  win: { x: 306, y: 520, w: 886, h: 959 } },
+  landscape: { art: 'assets/shoot-landscape.webp', win: { x: 277, y: 657, w: 944, h: 685 } },
+  wide:      { art: 'assets/shoot-wide.webp',      win: { x: 141, y: 633, w: 1216, h: 642 } },
+};
+
+/* Print templates (1200 x 1800). Each slot: which shot, its centre, size and tilt in degrees. */
+const stripSlots = [0, 1, 2].flatMap(i => [
+  { shot: i, cx: 305, cy: 275 + i * 498, w: 528, h: 478, a: 0 },
+  { shot: i, cx: 906, cy: 275 + i * 498, w: 528, h: 478, a: 0 }]);
+const TEMPLATES = {
+  dice:   { overlay: 'assets/print-dice.webp',   grab: 'assets/grab-dice.webp',   shoot: 'strip', shots: 3, slots: stripSlots },
+  stars:  { overlay: 'assets/print-stars.webp',  grab: 'assets/grab-stars.webp',  shoot: 'strip', shots: 3, slots: stripSlots },
+  hny:    { overlay: 'assets/print-hny.webp',    grab: 'assets/grab-hny.webp',    shoot: 'strip', shots: 3, slots: stripSlots },
+  silver: { overlay: 'assets/print-silver.webp', grab: 'assets/grab-silver.webp', shoot: 'landscape', shots: 4, slots: [
+    { shot: 0, cx: 836.2, cy: 607.0,  w: 349.7, h: 254.9, a: 34.7 },
+    { shot: 1, cx: 678.5, cy: 835.2,  w: 349.3, h: 254.9, a: 34.7 },
+    { shot: 2, cx: 521.1, cy: 1063.6, w: 349.5, h: 254.5, a: 34.7 },
+    { shot: 3, cx: 363.3, cy: 1291.5, w: 349.2, h: 255.0, a: 34.8 }] },
+  gold:   { overlay: 'assets/print-gold.webp',   grab: 'assets/grab-gold.webp',   shoot: 'portrait', shots: 1, slots: [
+    { shot: 0, cx: 619.0, cy: 884.0, w: 687.0, h: 741.6, a: 15.1 }] },
+  disco:  { overlay: 'assets/print-disco.webp',  grab: 'assets/grab-disco.webp',  shoot: 'wide', shots: 1, slots: [
+    { shot: 0, cx: 598.0, cy: 336.0,  w: 1132, h: 606, a: 0 },
+    { shot: 0, cx: 600.0, cy: 1243.5, w: 1132, h: 605, a: 0 }] },
+};
+
+/* ============================================================ */
+const $ = s => document.querySelector(s);
+const stage = $('#stage'), cam = $('#cam'), still = $('#still');
+const state = { tpl: null, shots: [], resultBlob: null, resultUrl: null, busy: false, screen: 'welcome' };
+let stream = null, idleTimer = null, wakeLock = null;
+
+function sizeVars() { stage.style.setProperty('--sw', stage.getBoundingClientRect().width + 'px'); }
+addEventListener('resize', sizeVars); sizeVars();
+function place(el, r) { for (const k of ['x', 'y', 'w', 'h']) el.style.setProperty('--' + k, r[k]); }
+
+function show(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + name));
+  state.screen = name; resetIdle();
+}
+function resetIdle() {
+  clearTimeout(idleTimer);
+  if (state.screen !== 'welcome' && !state.busy) idleTimer = setTimeout(goHome, SETTINGS.idleResetSeconds * 1000);
+}
+addEventListener('pointerdown', resetIdle, true);
+function toast(text, ms = 3500) {
+  const m = $('#msg'); m.textContent = text; m.classList.add('on');
+  clearTimeout(m._t); m._t = setTimeout(() => m.classList.remove('on'), ms);
+}
+
+/* ---------- Camera ---------- */
+async function startCamera() {
+  if (stream && stream.active) return true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1920 } } });
+    cam.srcObject = stream; await cam.play().catch(() => {});
+    return true;
+  } catch (e) {
+    toast('Camera is blocked. Allow camera access for this site in Settings → Safari → Camera.', 8000);
+    return false;
+  }
+}
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => wakeLock = null; } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); if (stream && !stream.active) stream = null; } });
+
+/* Current frame cropped (cover) to the photo's shape, not mirrored */
+function grab(targetW, targetH) {
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  const c = document.createElement('canvas'); c.width = Math.round(targetW); c.height = Math.round(targetH);
+  const ctx = c.getContext('2d');
+  if (vw && vh) {
+    const tr = c.width / c.height, vr = vw / vh;
+    let sw, sh; if (vr > tr) { sh = vh; sw = vh * tr; } else { sw = vw; sh = vw / tr; }
+    ctx.drawImage(cam, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+  } else { ctx.fillStyle = '#ccc'; ctx.fillRect(0, 0, c.width, c.height); }
+  return c;
+}
+
+/* ---------- Shooting ---------- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function countdown() {
+  const box = $('#count');
+  for (let n = SETTINGS.countdownSeconds; n >= 1; n--) { box.innerHTML = `<span>${n}</span>`; await wait(1000); }
+  box.innerHTML = '';
+}
+async function shootSession() {
+  state.busy = true; clearTimeout(idleTimer);
+  const T = TEMPLATES[state.tpl];
+  state.shots = [];
+  const dots = $('#dots');
+  dots.innerHTML = T.shots > 1 ? '<i></i>'.repeat(T.shots) : '';
+  still.classList.remove('on');
+  await wait(900);
+  for (let i = 0; i < T.shots; i++) {
+    still.classList.remove('on');
+    await countdown();
+    const p = T.slots.find(s => s.shot === i);
+    const shot = grab(p.w * 2, p.h * 2);   // 2x for crisp printing
+    state.shots.push(shot);
+    const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+    still.src = shot.toDataURL('image/jpeg', .8); still.classList.add('on');
+    if (dots.children[i]) dots.children[i].classList.add('done');
+    await wait(SETTINGS.pauseBetweenShots);
+  }
+  show('loading');
+  const t0 = Date.now();
+  await buildPrint();
+  await wait(Math.max(0, SETTINGS.minLoadingTime - (Date.now() - t0)));
+  state.busy = false;
+  show('prints');
+}
+
+/* ---------- Composing the 4x6 ---------- */
+const overlays = {};
+for (const k in TEMPLATES) { overlays[k] = new Image(); overlays[k].src = TEMPLATES[k].overlay; }
+async function buildPrint() {
+  const T = TEMPLATES[state.tpl], ov = overlays[state.tpl];
+  await ov.decode().catch(() => {});
+  const sheet = document.createElement('canvas'); sheet.width = 1200; sheet.height = 1800;
+  const s = sheet.getContext('2d');
+  s.fillStyle = '#000'; s.fillRect(0, 0, 1200, 1800);
+  s.imageSmoothingQuality = 'high';
+  T.slots.forEach(sl => {
+    const shot = state.shots[sl.shot]; if (!shot) return;
+    s.save(); s.translate(sl.cx, sl.cy); s.rotate(sl.a * Math.PI / 180);
+    s.drawImage(shot, -sl.w / 2 - 2, -sl.h / 2 - 2, sl.w + 4, sl.h + 4);   // 2px bleed under the template edge
+    s.restore();
+  });
+  if (ov.naturalWidth) s.drawImage(ov, 0, 0, 1200, 1800);
+  state.resultBlob = await new Promise(r => sheet.toBlob(r, 'image/jpeg', 0.95));
+  if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
+  state.resultUrl = URL.createObjectURL(state.resultBlob);
+  $('#result').src = state.resultUrl;
+  $('#printImg').src = state.resultUrl;
+  saveToGallery(state.resultBlob);
+}
+
+/* ---------- Download / print ---------- */
+function fileName() { const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `nye-2027-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`; }
+async function shareBlob(blob) {
+  const file = new File([blob], fileName(), { type: 'image/jpeg' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (e) { /* cancelled */ }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+  }
+}
+async function printResult() {
+  const img = $('#printImg');
+  if (!img.complete) await img.decode().catch(() => {});
+  window.print();
+}
+
+/* ---------- Host gallery (stays on this iPad) ---------- */
+let dbP = null;
+function db() {
+  if (!dbP) dbP = new Promise((res, rej) => {
+    const r = indexedDB.open('nye-booth', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('prints', { keyPath: 'id', autoIncrement: true });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+async function saveToGallery(blob) {
+  try { const d = await db(); d.transaction('prints', 'readwrite').objectStore('prints').add({ blob, at: Date.now() }); } catch (e) {}
+}
+async function allPrints() {
+  try { const d = await db(); return await new Promise(res => { const r = d.transaction('prints').objectStore('prints').getAll(); r.onsuccess = () => res(r.result || []); }); }
+  catch (e) { return []; }
+}
+async function openGallery() {
+  const items = await allPrints();
+  $('#gcount').textContent = items.length;
+  const grid = $('#grid'); grid.innerHTML = '';
+  items.reverse().forEach(it => {
+    const im = document.createElement('img'); im.src = URL.createObjectURL(it.blob);
+    im.onclick = () => shareBlob(it.blob); grid.appendChild(im);
+  });
+  $('#gallery').classList.add('on');
+}
+$('#gClose').onclick = () => $('#gallery').classList.remove('on');
+$('#gClear').onclick = () => $('#confirmBox').classList.add('on');
+$('#cNo').onclick = () => $('#confirmBox').classList.remove('on');
+$('#cYes').onclick = async () => {
+  $('#confirmBox').classList.remove('on');
+  try { const d = await db(); d.transaction('prints', 'readwrite').objectStore('prints').clear(); } catch (e) {}
+  openGallery();
+};
+$('#gShareAll').onclick = async () => {
+  const items = await allPrints();
+  const files = items.map((it, i) => new File([it.blob], `nye-2027-${i + 1}.jpg`, { type: 'image/jpeg' }));
+  if (files.length && navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files }); } catch (e) {} }
+  else toast('Tap each photo to save it.');
+};
+// Secret: tap the top-left corner of the welcome screen 5 times quickly
+let secretTaps = [];
+$('#secret').addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  const now = Date.now(); secretTaps = secretTaps.filter(t => now - t < 3000); secretTaps.push(now);
+  if (secretTaps.length >= 5) { secretTaps = []; openGallery(); }
+});
+$('#secret').addEventListener('click', e => e.stopPropagation());
+
+/* ---------- Navigation ---------- */
+function goHome() {
+  state.busy = false; state.tpl = null; state.shots = [];
+  $('#count').innerHTML = ''; still.classList.remove('on');
+  show('welcome');
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-go],[data-tpl],[data-action]');
+  if (!t || state.busy) return;
+  if (t.dataset.go === 'template') { keepAwake(); startCamera(); show('template'); }
+  else if (t.dataset.tpl) {
+    if (!(await startCamera())) return;
+    state.tpl = t.dataset.tpl;
+    const T = TEMPLATES[state.tpl], S = SHOOTS[T.shoot];
+    $('#shootArt').src = S.art;
+    for (const id of ['#camWrap', '#flash', '#count']) place($(id), S.win);
+    place($('#dots'), { x: 0, y: S.win.y + S.win.h + 40, w: 1499, h: 40 });
+    $('#s-prints').style.backgroundImage = `url(${T.grab})`;
+    show('shoot');
+    shootSession();
+  }
+  else if (t.dataset.action === 'share') shareBlob(state.resultBlob);
+  else if (t.dataset.action === 'print') printResult();
+  else if (t.dataset.action === 'done') goHome();
+});
+
+// Preload all art so screens switch instantly
+['welcome', 'template'].forEach(n => { new Image().src = `assets/${n}.webp`; });
+Object.values(SHOOTS).forEach(s => { new Image().src = s.art; });
+Object.values(TEMPLATES).forEach(t => { new Image().src = t.grab; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+show('welcome');
+</script>
+</body>
+</html>
