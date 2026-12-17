@@ -1,0 +1,14 @@
+{
+  "name": "Her Bridal Booth",
+  "short_name": "Bridal Booth",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#ebebea",
+  "theme_color": "#ebebea",
+  "icons": [
+    { "src": "assets/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
